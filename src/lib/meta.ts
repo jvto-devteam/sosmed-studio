@@ -6,6 +6,7 @@ import 'server-only';
  * connections and this process only carries its own API key.
  */
 
+import { createSheetsClient, sheetRef, type SheetsClient } from './googleSheets';
 import { ttlMemo, withQuotaRetry } from './retry';
 
 const EXECUTE = 'https://backend.composio.dev/api/v3/tools/execute/';
@@ -21,6 +22,20 @@ const headers = () => ({
   'x-api-key': env('COMPOSIO_API_KEY'),
   'Content-Type': 'application/json',
 });
+
+/**
+ * Sheets goes straight to Google when a service account file is configured
+ * (GOOGLE_SHEETS_CREDENTIALS_FILE), so its quota is JVTO's own. Unset, it falls
+ * back to Composio's managed connection exactly as before.
+ */
+let direct: SheetsClient | null = null;
+function directSheets(): SheetsClient | null {
+  const file = process.env.GOOGLE_SHEETS_CREDENTIALS_FILE;
+  if (!file) return null;
+  return (direct ??= createSheetsClient({ credentialsFile: file }));
+}
+
+const sheetTab = () => process.env.TRIP_PHOTO_SHEET_NAME || 'Sheet1';
 
 /**
  * Composio answers HTTP 200 with `successful: false` for tool-level failures.
@@ -89,12 +104,17 @@ export function readSheet(): Promise<unknown[][]> {
 }
 
 async function readSheetFresh(): Promise<unknown[][]> {
-  const data = await execute('GOOGLESHEETS_BATCH_GET', {
-    spreadsheet_id: env('TRIP_PHOTO_SPREADSHEET_ID'),
-    ranges: [`${process.env.TRIP_PHOTO_SHEET_NAME || 'Sheet1'}!${(await import('./sheet')).RANGE}`],
-  });
+  const { RANGE } = await import('./sheet');
+  const google = directSheets();
 
-  const ranges = data.valueRanges ?? data.value_ranges ?? [];
+  const data = google
+    ? await withQuotaRetry(() => google.batchGet(env('TRIP_PHOTO_SPREADSHEET_ID'), [`${sheetRef(sheetTab())}!${RANGE}`]))
+    : await execute('GOOGLESHEETS_BATCH_GET', {
+        spreadsheet_id: env('TRIP_PHOTO_SPREADSHEET_ID'),
+        ranges: [`${sheetTab()}!${RANGE}`],
+      });
+
+  const ranges = (data.valueRanges ?? data.value_ranges ?? []) as { values?: unknown[][] }[];
   return ranges[0]?.values ?? [];
 }
 
@@ -160,6 +180,16 @@ const letter = (index: number) => String.fromCharCode(65 + index);
  * cell, rather than on every concurrent write.
  */
 export async function writeCell(rowNumber: number, column: number, value: string): Promise<void> {
+  const google = directSheets();
+  if (google) {
+    // RAW for the same reason as below: a caption opening with '=' stays text.
+    await withQuotaRetry(() =>
+      google.updateValues(env('TRIP_PHOTO_SPREADSHEET_ID'), `${sheetRef(sheetTab())}!${letter(column)}${rowNumber}`, [[value]], 'RAW'),
+    );
+    sheetMemo.clear();
+    return;
+  }
+
   await execute('GOOGLESHEETS_BATCH_UPDATE', {
     spreadsheet_id: env('TRIP_PHOTO_SPREADSHEET_ID'),
     sheet_name: process.env.TRIP_PHOTO_SHEET_NAME || 'Sheet1',
@@ -273,6 +303,19 @@ export async function writePriorities(entries: { rowNumber: number; position: nu
   const { COL } = await import('./sheet');
   const letter = String.fromCharCode(65 + COL.PRIORITY);
   const sheet = process.env.TRIP_PHOTO_SHEET_NAME || 'Sheet1';
+
+  const google = directSheets();
+  if (google) {
+    await withQuotaRetry(() =>
+      google.batchUpdateValues(
+        env('TRIP_PHOTO_SPREADSHEET_ID'),
+        'RAW',
+        entries.map((e) => ({ range: `${sheetRef(sheet)}!${letter}${e.rowNumber}`, values: [[String(e.position)]] })),
+      ),
+    );
+    sheetMemo.clear();
+    return;
+  }
 
   await execute('GOOGLESHEETS_BATCH_UPDATE_VALUES_BY_DATA_FILTER', {
     spreadsheet_id: env('TRIP_PHOTO_SPREADSHEET_ID'),
