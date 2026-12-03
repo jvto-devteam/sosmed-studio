@@ -6,6 +6,8 @@ import 'server-only';
  * connections and this process only carries its own API key.
  */
 
+import { ttlMemo, withQuotaRetry } from './retry';
+
 const EXECUTE = 'https://backend.composio.dev/api/v3/tools/execute/';
 const PROXY = 'https://backend.composio.dev/api/v3/tools/execute/proxy';
 
@@ -20,8 +22,15 @@ const headers = () => ({
   'Content-Type': 'application/json',
 });
 
-/** Composio answers HTTP 200 with `successful: false` for tool-level failures. */
-async function execute(slug: string, args: Record<string, unknown>) {
+/**
+ * Composio answers HTTP 200 with `successful: false` for tool-level failures.
+ * A Google quota answer (429) is retried briefly before it is reported.
+ */
+function execute(slug: string, args: Record<string, unknown>) {
+  return withQuotaRetry(() => executeOnce(slug, args));
+}
+
+async function executeOnce(slug: string, args: Record<string, unknown>) {
   const res = await fetch(EXECUTE + slug, {
     method: 'POST',
     headers: headers(),
@@ -67,7 +76,19 @@ async function graph(endpoint: string) {
   return data;
 }
 
-export async function readSheet(): Promise<unknown[][]> {
+/**
+ * The sheet is read by the queue list, by every guarded save and by a reorder.
+ * A short shared cache keeps those from adding up against Google's per-minute
+ * read quota; every write below drops it so the next read sees the change.
+ */
+const SHEET_TTL_MS = 15_000;
+const sheetMemo = ttlMemo(readSheetFresh, SHEET_TTL_MS);
+
+export function readSheet(): Promise<unknown[][]> {
+  return sheetMemo.get();
+}
+
+async function readSheetFresh(): Promise<unknown[][]> {
   const data = await execute('GOOGLESHEETS_BATCH_GET', {
     spreadsheet_id: env('TRIP_PHOTO_SPREADSHEET_ID'),
     ranges: [`${process.env.TRIP_PHOTO_SHEET_NAME || 'Sheet1'}!${(await import('./sheet')).RANGE}`],
@@ -148,6 +169,7 @@ export async function writeCell(rowNumber: number, column: number, value: string
     valueInputOption: 'RAW',
     values: [[value]],
   });
+  sheetMemo.clear();
 }
 
 /**
@@ -260,4 +282,5 @@ export async function writePriorities(entries: { rowNumber: number; position: nu
       values: [[String(e.position)]],
     })),
   });
+  sheetMemo.clear();
 }

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isSignedIn } from '@/lib/auth';
 import { readCatalog, readInterval, readSheet } from '@/lib/meta';
 import { toTrips } from '@/lib/sheet';
+import { statusOf } from '@/lib/retry';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +34,6 @@ export async function GET() {
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (error) {
-    return NextResponse.json({ message: (error as Error).message }, { status: 502 });
+    return NextResponse.json({ message: (error as Error).message }, { status: statusOf(error) });
   }
 }

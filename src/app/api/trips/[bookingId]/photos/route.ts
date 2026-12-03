@@ -3,6 +3,7 @@ import { isSignedIn } from '@/lib/auth';
 import { encodePhotos, guardWritable, LINKS_COL } from '@/lib/guard';
 import { writeCell } from '@/lib/meta';
 import { MAX_CAROUSEL, MIN_CAROUSEL, type Photo } from '@/lib/sheet';
+import { statusOf } from '@/lib/retry';
 
 export const dynamic = 'force-dynamic';
 
@@ -156,6 +157,6 @@ export async function PUT(request: Request, ctx: { params: Promise<{ bookingId: 
         : 'Tersimpan.',
     });
   } catch (error) {
-    return NextResponse.json({ message: (error as Error).message }, { status: 502 });
+    return NextResponse.json({ message: (error as Error).message }, { status: statusOf(error) });
   }
 }

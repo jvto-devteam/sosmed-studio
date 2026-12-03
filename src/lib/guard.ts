@@ -1,5 +1,6 @@
 import 'server-only';
 import { readSheet } from './meta';
+import { statusOf } from './retry';
 import { COL, toTrips, type Trip } from './sheet';
 
 /**
@@ -23,7 +24,13 @@ export type GuardResult =
   | { ok: false; status: number; message: string };
 
 export async function guardWritable(bookingId: string): Promise<GuardResult> {
-  const trips = toTrips(await readSheet());
+  let trips: Trip[];
+  try {
+    trips = toTrips(await readSheet());
+  } catch (error) {
+    // Unhandled, a Google quota answer here surfaced as a bare 500.
+    return { ok: false, status: statusOf(error), message: (error as Error).message };
+  }
   const trip = trips.find((t) => t.bookingId === bookingId);
 
   if (!trip) {

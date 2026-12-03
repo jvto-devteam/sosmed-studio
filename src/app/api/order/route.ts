@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isSignedIn } from '@/lib/auth';
 import { readSheet, writePriorities } from '@/lib/meta';
+import { statusOf } from '@/lib/retry';
 import { stateOf, toTrips } from '@/lib/sheet';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,12 @@ export async function PUT(request: Request) {
   // Re-read rather than trusting the browser's copy: row numbers move when
   // anyone inserts a row, and a trip may have been published or newly
   // submitted since the panel loaded.
-  const trips = toTrips(await readSheet());
+  let trips: ReturnType<typeof toTrips>;
+  try {
+    trips = toTrips(await readSheet());
+  } catch (error) {
+    return NextResponse.json({ message: (error as Error).message }, { status: statusOf(error) });
+  }
   const queued = trips.filter((t) => stateOf(t) !== 'published');
   const byId = new Map(queued.map((t) => [t.bookingId, t]));
 
@@ -53,6 +59,6 @@ export async function PUT(request: Request) {
     );
     return NextResponse.json({ ok: true, message: 'Urutan antrean disimpan.' });
   } catch (error) {
-    return NextResponse.json({ message: (error as Error).message }, { status: 502 });
+    return NextResponse.json({ message: (error as Error).message }, { status: statusOf(error) });
   }
 }
