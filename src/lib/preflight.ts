@@ -14,6 +14,8 @@ export type Check = {
   ok: boolean;
   /** false when the answer needs a network call the caller has not made yet. */
   settled: boolean;
+  /** Worth showing, but the publisher posts the trip anyway. */
+  advisory?: boolean;
 };
 
 export type CatalogProduct = { retailerId: string; productId: string; reviewStatus: string };
@@ -61,6 +63,7 @@ export function preflight(trip: Trip, catalog?: Map<string, CatalogProduct>): Ch
       detail: link ? 'di baris terakhir' : 'tidak di baris terakhir',
       ok: link !== null,
       settled: true,
+      advisory: true,
     },
   ];
 
@@ -70,6 +73,7 @@ export function preflight(trip: Trip, catalog?: Map<string, CatalogProduct>): Ch
   if (!trip.packageCode) {
     checks.push({
       key: 'product',
+      advisory: true,
       label: 'Produk katalog',
       detail: 'trip ini tanpa kode paket — akan terbit tanpa tag produk',
       ok: false,
@@ -78,6 +82,7 @@ export function preflight(trip: Trip, catalog?: Map<string, CatalogProduct>): Ch
   } else if (!catalog) {
     checks.push({
       key: 'product',
+      advisory: true,
       label: 'Produk katalog',
       detail: `${trip.packageCode} · belum diperiksa`,
       ok: false,
@@ -86,8 +91,9 @@ export function preflight(trip: Trip, catalog?: Map<string, CatalogProduct>): Ch
   } else if (!product) {
     checks.push({
       key: 'product',
+      advisory: true,
       label: 'Produk katalog',
-      detail: `${trip.packageCode} tidak ada di katalog Instagram Shop`,
+      detail: `${trip.packageCode} tidak ada di katalog Instagram Shop — akan terbit tanpa tag produk`,
       ok: false,
       settled: true,
     });
@@ -95,6 +101,7 @@ export function preflight(trip: Trip, catalog?: Map<string, CatalogProduct>): Ch
     const approved = product.reviewStatus === 'approved';
     checks.push({
       key: 'product',
+      advisory: true,
       label: 'Produk katalog',
       detail: approved
         ? `${trip.packageCode} · approved`
@@ -107,4 +114,4 @@ export function preflight(trip: Trip, catalog?: Map<string, CatalogProduct>): Ch
   return checks;
 }
 
-export const blocking = (checks: Check[]) => checks.filter((c) => c.settled && !c.ok);
+export const blocking = (checks: Check[]) => checks.filter((c) => c.settled && !c.ok && !c.advisory);

@@ -103,6 +103,11 @@ export function readSheet(): Promise<unknown[][]> {
   return sheetMemo.get();
 }
 
+/** For a change made to the sheet by another app, such as a deletion. */
+export function forgetSheet(): void {
+  sheetMemo.clear();
+}
+
 async function readSheetFresh(): Promise<unknown[][]> {
   const { RANGE } = await import('./sheet');
   const google = directSheets();

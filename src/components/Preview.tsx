@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { stateOf, type Trip } from '@/lib/sheet';
-import { preflight, trailingLink, type CatalogProduct } from '@/lib/preflight';
+import { blocking, preflight, trailingLink, type CatalogProduct } from '@/lib/preflight';
 import { formatSlot, relative, type Forecast } from '@/lib/schedule';
 import { prepare } from '@/lib/prepare';
 
@@ -74,12 +74,14 @@ export default function Preview({
   catalogError,
   slot,
   onSaved,
+  onDeleted,
 }: {
   trip: Trip;
   catalog?: Map<string, CatalogProduct>;
   catalogError: string | null;
   slot?: Forecast;
   onSaved: () => void;
+  onDeleted: (message: string) => void;
 }) {
   const [idx, setIdx] = useState(0);
   const [xIg, setXIg] = useState(false);
@@ -92,6 +94,7 @@ export default function Preview({
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ kind: 'ok' | 'bad'; text: string } | null>(null);
   const [armed, setArmed] = useState(false);
+  const [armedDel, setArmedDel] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
@@ -143,6 +146,7 @@ export default function Preview({
     setIdx(0);
     setNote(null);
     setArmed(false);
+    setArmedDel(false);
   }, [trip.bookingId, trip.caption, trip.photos]);
 
   const draft: Trip = { ...trip, caption, photos };
@@ -172,7 +176,24 @@ export default function Preview({
     }
   }
 
-  const blocked = checks.some((c) => c.settled && !c.ok);
+  const blocked = blocking(checks).length > 0;
+  /** Anything already public keeps its row and photos. */
+  const partlyPublic = trip.uploadedIg || trip.uploadedFb;
+
+  async function remove() {
+    setBusy('delete');
+    setNote(null);
+    try {
+      const res = await fetch(`/api/trips/${encodeURIComponent(trip.bookingId)}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message ?? `HTTP ${res.status}`);
+      onDeleted(data.message);
+    } catch (e) {
+      setNote({ kind: 'bad', text: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  }
 
   /** Two narrow writes rather than one row write, and only for what changed. */
   async function save() {
@@ -255,6 +276,18 @@ export default function Preview({
           {state !== 'published' && (
             <>
               <button
+                className={`btn btn-del${armedDel ? ' arm' : ''}`}
+                disabled={partlyPublic || busy !== null}
+                title={partlyPublic ? 'Sudah terbit di salah satu platform, tidak bisa dihapus' : undefined}
+                onClick={() => {
+                  if (!armedDel) { setArmedDel(true); setTimeout(() => setArmedDel(false), 4000); return; }
+                  setArmedDel(false);
+                  void remove();
+                }}
+              >
+                {busy === 'delete' ? 'Menghapus…' : armedDel ? 'Yakin hapus trip & fotonya?' : 'Hapus'}
+              </button>
+              <button
                 className="btn"
                 disabled={!dirty || busy !== null}
                 onClick={() => void save()}
@@ -307,7 +340,7 @@ export default function Preview({
       <div className="pf">
         {checks.map((c) => (
           <div key={c.key}>
-            <i className={c.settled ? (c.ok ? 'p' : 'f') : 'u'}>
+            <i className={c.settled && (c.ok || !c.advisory) ? (c.ok ? 'p' : 'f') : 'u'}>
               {c.settled ? (c.ok ? '✓' : '!') : '?'}
             </i>
             <span>

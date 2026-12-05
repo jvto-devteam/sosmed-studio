@@ -5,8 +5,6 @@ import { COL, WIDTH, toTrips, type Trip } from './sheet.ts';
 import type { CatalogProduct } from './preflight.ts';
 
 const CODE = 'package-SUB-3D2N-002';
-/** Every preflight check has to pass, or forecast calls the trip blocked and
- *  gives it no slot at all. */
 const CATALOG = new Map<string, CatalogProduct>([
   [CODE, { retailerId: CODE, productId: '1', reviewStatus: 'approved' } as CatalogProduct],
 ]);
@@ -16,8 +14,6 @@ function row(bookingId: string, opts: { uploadedAt?: string; photos?: string } =
   cells[COL.BOOKING_ID] = bookingId;
   cells[COL.PACKAGE_CODE] = CODE;
   cells[COL.LINKS] = opts.photos ?? 'A: https://x/1.jpg\nB: https://x/2.jpg';
-  // The trailing package link is one of the preflight checks; without it the
-  // trip is 'blocked' and never gets a slot at all.
   cells[COL.CAPTION] = 'Bromo sunrise.\n\nhttps://javavolcano-touroperator.com/paket/bromo';
   if (opts.uploadedAt) {
     cells[COL.IS_UPLOADED_IG] = 'TRUE';

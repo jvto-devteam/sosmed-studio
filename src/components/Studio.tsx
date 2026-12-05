@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { byQueueOrder, stateOf, type Trip } from '@/lib/sheet';
-import { preflight, type CatalogProduct } from '@/lib/preflight';
+import { blocking, preflight, type CatalogProduct } from '@/lib/preflight';
 import { forecast, formatSlot, relative } from '@/lib/schedule';
 import Preview from './Preview';
 
@@ -81,7 +81,7 @@ export default function Studio() {
   const done = trips.filter((t) => stateOf(t) === 'published');
   const trip = trips.find((t) => t.bookingId === selected) ?? queued[0] ?? trips[0];
 
-  const issues = queued.filter((t) => preflight(t, catalog).some((c) => c.settled && !c.ok)).length;
+  const issues = queued.filter((t) => blocking(preflight(t, catalog)).length).length;
   const slots = useMemo(
     () => forecast(trips, catalog, interval ?? data?.intervalDays),
     [trips, catalog, interval, data?.intervalDays],
@@ -149,7 +149,7 @@ export default function Studio() {
 
   function row(t: Trip, position?: number) {
     const state = stateOf(t);
-    const fails = preflight(t, catalog).filter((c) => c.settled && !c.ok).length;
+    const fails = blocking(preflight(t, catalog)).length;
     const cover = t.photos[0];
     const slot = slots.get(t.bookingId);
 
@@ -303,6 +303,12 @@ export default function Studio() {
               catalogError={data?.catalogError ?? null}
               slot={slots.get(trip.bookingId)}
               onSaved={() => void load()}
+              onDeleted={(message) => {
+                setSelected(null);
+                setIntervalNote(message);
+                setTimeout(() => setIntervalNote(null), 8000);
+                void load();
+              }}
             />
           ) : (
             <div className="empty">
